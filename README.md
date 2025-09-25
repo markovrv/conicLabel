@@ -116,7 +116,7 @@ warp_label_for_conical_frustum(
 
 ## Скачать исполняемый файл
 
-[conicLabel.exe](dist/conicLabel.exe)
+📐 [conical_distortion.exe]([dist/conicLabel.exe](https://github.com/markovrv/conicLabel/blob/main/dist/conical_distortion.exe))
 
 ## 👥 Разработка
 
