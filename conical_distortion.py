@@ -6,6 +6,25 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
 
+def _gentle_sharpen_nonbg(img: np.ndarray) -> np.ndarray:
+    """
+    Выполняет мягкое повышение резкости только на не-белых областях,
+    чтобы не возникали серые ореолы на белом фоне.
+    """
+    if img is None or img.size == 0:
+        return img
+    # Лёгкое повышение резкости через unsharp mask
+    blurred = cv2.GaussianBlur(img, (0, 0), sigmaX=0.8, sigmaY=0.8)
+    sharpened = cv2.addWeighted(img, 1.15, blurred, -0.15, 0)
+    # Маска не-белых пикселей
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    non_bg = gray < 250
+    if not np.any(non_bg):
+        return img
+    out = img.copy()
+    out[non_bg] = sharpened[non_bg]
+    return out
+
 def imread_unicode(path):
     data = np.fromfile(path, dtype=np.uint8)
     if data.size == 0:
@@ -18,7 +37,24 @@ def imwrite_unicode(path, img):
     ext = '.png'
     if '.' in path:
         ext = '.' + path.split('.')[-1].lower()
-    ok, buf = cv2.imencode(ext, img)
+    # Параметры кодека для более высокого визуального качества
+    params = []
+    if ext in ('.jpg', '.jpeg'):
+        if hasattr(cv2, 'IMWRITE_JPEG_QUALITY'):
+            params += [cv2.IMWRITE_JPEG_QUALITY, 95]
+        if hasattr(cv2, 'IMWRITE_JPEG_PROGRESSIVE'):
+            params += [cv2.IMWRITE_JPEG_PROGRESSIVE, 1]
+        if hasattr(cv2, 'IMWRITE_JPEG_OPTIMIZE'):
+            params += [cv2.IMWRITE_JPEG_OPTIMIZE, 1]
+    elif ext == '.png':
+        # PNG без потерь; уменьшим степень сжатия для уменьшения артефактов фильтрации
+        if hasattr(cv2, 'IMWRITE_PNG_COMPRESSION'):
+            params += [cv2.IMWRITE_PNG_COMPRESSION, 3]
+    elif ext == '.webp':
+        if hasattr(cv2, 'IMWRITE_WEBP_QUALITY'):
+            params += [cv2.IMWRITE_WEBP_QUALITY, 95]
+
+    ok, buf = cv2.imencode(ext, img, params)
     if not ok:
         return False
     buf.tofile(path)
@@ -116,7 +152,7 @@ def warp_label_for_conical_frustum(label_path, top_diameter_mm, bottom_diameter_
         src_resized,
         map_x,
         map_y,
-        interpolation=cv2.INTER_CUBIC,
+        interpolation=cv2.INTER_LANCZOS4,
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=background
     )
@@ -147,6 +183,8 @@ def warp_label_for_conical_frustum(label_path, top_diameter_mm, bottom_diameter_
     # Повернуть итог на 270 градусов
     if warped is not None and warped.size > 0:
         warped = cv2.rotate(warped, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        # Мягкое повышение резкости только по контенту
+        warped = _gentle_sharpen_nonbg(warped)
 
     if output_path:
         imwrite_unicode(output_path, warped)
